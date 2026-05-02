@@ -15,61 +15,78 @@ Tested target hardware:
 Copy the repository to the Proxmox server, then run:
 
 ```sh
-chmod +x install.sh uninstall.sh pve-brightness
+chmod +x install.sh uninstall.sh pveb pve-brightness
 sudo ./install.sh
 ```
 
 The command is installed as:
 
 ```sh
-/usr/local/bin/pve-brightness
+/usr/local/bin/pveb
 ```
+
+`pve-brightness` is also installed as a compatibility wrapper.
 
 ## Usage
 
 Show current brightness:
 
 ```sh
-pve-brightness status
+pveb status
 ```
 
 Read one device:
 
 ```sh
-pve-brightness screen get
-pve-brightness keyboard get
+pveb screen get
+pveb keyboard get
 ```
 
 Set one device:
 
 ```sh
-sudo pve-brightness screen set 300
-sudo pve-brightness keyboard set 2
+sudo pveb screen set 300
+sudo pveb keyboard set 2
 ```
 
 Turn one device off:
 
 ```sh
-sudo pve-brightness screen off
-sudo pve-brightness keyboard off
+sudo pveb screen off
+sudo pveb keyboard off
 ```
 
 Turn both off, saving current values first:
 
 ```sh
-sudo pve-brightness both off
+sudo pveb both off
 ```
 
 Restore saved values:
 
 ```sh
-sudo pve-brightness both restore
+sudo pveb both restore
 ```
 
 Set both explicitly:
 
 ```sh
-sudo pve-brightness both set 300 2
+sudo pveb both set 300 2
+```
+
+Short forms are also supported:
+
+```sh
+pveb -S
+sudo pveb -s set 300
+sudo pveb -k off
+sudo pveb -b restore
+```
+
+Show help:
+
+```sh
+pveb --help
 ```
 
 ## Device Overrides
@@ -84,8 +101,8 @@ The default device paths intentionally match the working Proxmox lid setup:
 You can override them for testing or different hardware:
 
 ```sh
-PVE_BRIGHTNESS_SCREEN_DEVICE=/sys/class/backlight/other_device pve-brightness status
-PVE_BRIGHTNESS_KBD_DEVICE=/sys/class/leds/other_device sudo -E pve-brightness keyboard set 1
+PVE_BRIGHTNESS_SCREEN_DEVICE=/sys/class/backlight/other_device pveb status
+PVE_BRIGHTNESS_KBD_DEVICE=/sys/class/leds/other_device sudo -E pveb keyboard set 1
 ```
 
 ## Uninstall

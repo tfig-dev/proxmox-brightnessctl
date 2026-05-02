@@ -1,0 +1,233 @@
+#!/bin/sh
+set -eu
+
+SCREEN_DEVICE="${PVE_BRIGHTNESS_SCREEN_DEVICE:-/sys/class/backlight/intel_backlight}"
+KBD_DEVICE="${PVE_BRIGHTNESS_KBD_DEVICE:-/sys/class/leds/dell::kbd_backlight}"
+STATE_DIR="${PVE_BRIGHTNESS_STATE_DIR:-/var/tmp/pve-brightness}"
+
+SCREEN_STATE="$STATE_DIR/screen-brightness"
+KBD_STATE="$STATE_DIR/keyboard-brightness"
+
+usage() {
+    cat <<'EOF'
+pveb - Proxmox laptop brightness control
+
+Usage:
+  pveb status
+  pveb screen get|max|off|restore|save|set <value>
+  pveb keyboard get|max|off|restore|save|set <value>
+  pveb both off|restore|save|set <screen-value> <keyboard-value>
+
+Short forms:
+  pveb s get|off|restore|save|set <value>
+  pveb k get|off|restore|save|set <value>
+  pveb b off|restore|save|set <screen-value> <keyboard-value>
+
+Flags:
+  -h, --help        Show this help.
+  -S, --status      Show screen and keyboard brightness.
+  -s, --screen      Target the screen device.
+  -k, --keyboard    Target the keyboard backlight.
+  -b, --both        Target both devices.
+
+Flag examples:
+  pveb -S
+  pveb -s set 300
+  pveb -k off
+  pveb -b restore
+
+Environment overrides:
+  PVE_BRIGHTNESS_SCREEN_DEVICE=/sys/class/backlight/intel_backlight
+  PVE_BRIGHTNESS_KBD_DEVICE=/sys/class/leds/dell::kbd_backlight
+  PVE_BRIGHTNESS_STATE_DIR=/var/tmp/pve-brightness
+EOF
+}
+
+die() {
+    echo "pveb: $*" >&2
+    exit 1
+}
+
+require_device() {
+    device="$1"
+    name="$2"
+
+    [ -d "$device" ] || die "$name device does not exist: $device"
+    [ -r "$device/brightness" ] || die "$name brightness is not readable: $device/brightness"
+}
+
+require_write() {
+    device="$1"
+    name="$2"
+
+    [ -w "$device/brightness" ] || die "$name brightness is not writable: $device/brightness; try running as root"
+}
+
+current_value() {
+    device="$1"
+    cat "$device/brightness"
+}
+
+max_value() {
+    device="$1"
+    if [ -r "$device/max_brightness" ]; then
+        cat "$device/max_brightness"
+    else
+        echo "unknown"
+    fi
+}
+
+validate_value() {
+    value="$1"
+    max="$2"
+    name="$3"
+
+    case "$value" in
+        ''|*[!0-9]*)
+            die "$name brightness must be a non-negative integer"
+            ;;
+    esac
+
+    if [ "$max" != "unknown" ] && [ "$value" -gt "$max" ]; then
+        die "$name brightness $value is greater than max $max"
+    fi
+}
+
+save_value() {
+    device="$1"
+    state_file="$2"
+    name="$3"
+
+    require_device "$device" "$name"
+    mkdir -p "$STATE_DIR"
+    current_value "$device" > "$state_file"
+}
+
+set_value() {
+    device="$1"
+    value="$2"
+    name="$3"
+
+    require_device "$device" "$name"
+    require_write "$device" "$name"
+    validate_value "$value" "$(max_value "$device")" "$name"
+    echo "$value" > "$device/brightness"
+}
+
+restore_value() {
+    device="$1"
+    state_file="$2"
+    name="$3"
+
+    [ -f "$state_file" ] || die "no saved $name brightness at $state_file"
+    set_value "$device" "$(cat "$state_file")" "$name"
+}
+
+device_status() {
+    label="$1"
+    device="$2"
+
+    if [ -d "$device" ]; then
+        printf '%s: %s/%s (%s)\n' "$label" "$(current_value "$device")" "$(max_value "$device")" "$device"
+    else
+        printf '%s: missing (%s)\n' "$label" "$device"
+    fi
+}
+
+run_device_command() {
+    target="$1"
+    command="$2"
+    value="${3:-}"
+
+    case "$target" in
+        screen|s)
+            device="$SCREEN_DEVICE"
+            state_file="$SCREEN_STATE"
+            name="screen"
+            ;;
+        keyboard|kbd|k)
+            device="$KBD_DEVICE"
+            state_file="$KBD_STATE"
+            name="keyboard"
+            ;;
+        *)
+            die "unknown target: $target"
+            ;;
+    esac
+
+    case "$command" in
+        get)
+            require_device "$device" "$name"
+            current_value "$device"
+            ;;
+        max)
+            require_device "$device" "$name"
+            max_value "$device"
+            ;;
+        save)
+            save_value "$device" "$state_file" "$name"
+            ;;
+        off)
+            save_value "$device" "$state_file" "$name"
+            set_value "$device" 0 "$name"
+            ;;
+        restore)
+            restore_value "$device" "$state_file" "$name"
+            ;;
+        set)
+            [ -n "$value" ] || die "missing brightness value"
+            set_value "$device" "$value" "$name"
+            ;;
+        *)
+            die "unknown command for $target: $command"
+            ;;
+    esac
+}
+
+[ "$#" -gt 0 ] || {
+    usage
+    exit 1
+}
+
+case "$1" in
+    -h|--help|help)
+        usage
+        ;;
+    -S|--status|status)
+        device_status screen "$SCREEN_DEVICE"
+        device_status keyboard "$KBD_DEVICE"
+        ;;
+    -s|--screen)
+        [ "$#" -ge 2 ] || die "missing command for screen"
+        run_device_command screen "$2" "${3:-}"
+        ;;
+    -k|--keyboard)
+        [ "$#" -ge 2 ] || die "missing command for keyboard"
+        run_device_command keyboard "$2" "${3:-}"
+        ;;
+    screen|keyboard|kbd|s|k)
+        [ "$#" -ge 2 ] || die "missing command for $1"
+        run_device_command "$1" "$2" "${3:-}"
+        ;;
+    -b|--both|both|b)
+        [ "$#" -ge 2 ] || die "missing command for both"
+        case "$2" in
+            save|off|restore)
+                run_device_command screen "$2"
+                run_device_command keyboard "$2"
+                ;;
+            set)
+                [ "$#" -eq 4 ] || die "usage: pveb both set <screen-value> <keyboard-value>"
+                run_device_command screen set "$3"
+                run_device_command keyboard set "$4"
+                ;;
+            *)
+                die "unknown command for both: $2"
+                ;;
+        esac
+        ;;
+    *)
+        usage >&2
+        exit 1
+        ;;
+esac

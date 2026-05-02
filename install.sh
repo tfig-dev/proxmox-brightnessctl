@@ -10,7 +10,9 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 install -d "$PREFIX/bin"
+install -m 0755 "$SRC_DIR/pveb" "$PREFIX/bin/pveb"
 install -m 0755 "$SRC_DIR/pve-brightness" "$PREFIX/bin/pve-brightness"
 
-echo "Installed $PREFIX/bin/pve-brightness"
-echo "Try: pve-brightness status"
+echo "Installed $PREFIX/bin/pveb"
+echo "Installed compatibility wrapper $PREFIX/bin/pve-brightness"
+echo "Try: pveb status"
